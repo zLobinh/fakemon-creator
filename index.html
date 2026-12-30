@@ -161,6 +161,17 @@ fieldset.group .hdr { display: flex; justify-content: flex-end; margin: -4px 0 6
 .badge.rejected { border-color: var(--bad); color: var(--bad); }
 .previewbox { border-top: 1px solid var(--line); padding-top: 8px; }
 .downloads { font-size: 13px; }
+.uso-n { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.uso-n > div { border: 1px solid var(--line); background: var(--field); padding: 10px 12px; }
+.uso-n b { display: block; font: 700 28px var(--display); color: var(--title); font-variant-numeric: tabular-nums; }
+.uso-b { height: 10px; background: var(--win); border: 1px solid var(--line); overflow: hidden; }
+.uso-b i { display: block; height: 100%; background: var(--ok); }
+.uso-b.warn i { background: var(--warn); } .uso-b.bad i { background: var(--bad); }
+.uso-tw { overflow-x: auto; }
+.uso-t { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.uso-t th, .uso-t td { text-align: right; padding: 5px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.uso-t th { color: var(--muted); font-weight: 400; font-size: 13px; }
+.uso-t th:first-child, .uso-t td:first-child { text-align: left; }
 dialog.rules { background: var(--panel); color: var(--ink); border: 1px solid var(--line); padding: 20px; width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
 dialog.rules::backdrop { background: rgba(0, 0, 0, .55); }
 dialog.rules h2 { margin-bottom: 8px; }
@@ -1379,14 +1390,53 @@ function renderAdmin() {
   const pane = h("section", { class: "pane" }, h("h2", {}, "Painel de admin"));
   if (!me || !me.admin) { pane.append(h("p", {}, "Só para admins do PMP.")); return pane; }
   const parte = (k, t) => h("button", { class: "btn small" + (adminParte === k ? " primary" : ""), "aria-pressed": String(adminParte === k), onclick: () => { adminParte = k; render(); } }, t);
-  pane.append(h("div", { class: "checks", style: "margin:10px 0" }, parte("pacotes", "Pacotes de Fakemon"), parte("gente", "Quem usa o playtest")));
+  pane.append(h("div", { class: "checks", style: "margin:10px 0" }, parte("pacotes", "Pacotes de Fakemon"), parte("gente", "Quem usa o playtest"), parte("uso", "Uso do app"), parte("zoro", "Zoroark")));
+  if (adminParte === "uso") { renderUso(pane); return pane; }
   if (adminParte === "gente") { renderGente(pane); return pane; }
+  if (adminParte === "zoro") { renderZoro(pane); return pane; }
   const list = h("div", { class: "pkglist" }, h("p", { class: "hint" }, "Carregando…"));
   const filter = h("select", { "aria-label": "Filtro" }, [["pending", "Aguardando aprovação"], ["public", "Públicos"], ["private", "Privados"], ["rejected", "Recusados"], ["all", "Todos"]].map(([v, t]) => h("option", { value: v, selected: v === adminFilter }, t)));
   filter.addEventListener("change", () => { adminFilter = filter.value; loadAdmin(list); });
   pane.append(h("div", { class: "inline", style: "margin:10px 0" }, h("label", {}, "Mostrar", filter), h("button", { class: "btn small", onclick: () => loadAdmin(list) }, "Atualizar")), list);
   loadAdmin(list);
   return pane;
+}
+// O que as pessoas escreveram pro Zoroark (sem dizer quem) e a caixa sem etiqueta
+const ZORO_CAMPO = { lealdade: "Explicar a Lealdade", post: "Post no grupo da mesa", ensina: "Ensinar algo pra ele", vila: "A pergunta da vila que mentia", historia: "História da mesa", charada: "Resposta de charada", charadadela: "Charada que a pessoa fez", nome: "O nome dele", sessao: "Como foi a sessão" };
+function renderZoro(pane) {
+  const box = h("div", {}, h("p", { class: "hint" }, "Carregando…"));
+  let campo = "", falas = [], r;
+  const manda = async (body, msg) => {
+    try { await api("/api/admin/zoro", { method: "POST", body }); toast(msg); return true; } catch (e) { toast(e.message); return false; }
+  };
+  const pinta = () => {
+    const sel = h("select", { "aria-label": "Assunto" }, [["", "Tudo"], ...r.campos.map(c => [c.c, `${ZORO_CAMPO[c.c] || c.c} (${c.n})`])].map(([v, t]) => h("option", { value: v, selected: v === campo }, t)));
+    sel.addEventListener("change", () => { campo = sel.value; carrega(); });
+    box.replaceChildren(
+      h("div", { class: "sub" }, "Caixa sem etiqueta"),
+      r.caixas.length ? h("div", { class: "pkglist" }, r.caixas.map(c => {
+        const livre = c.mais >= c.ab;
+        return h("div", {}, h("div", { class: "pkg-head" }, h("span", {}, (c.nome || c.id) + (c.arroba ? ` (@${c.arroba})` : "")),
+          livre ? h("span", { class: "hint" }, "Já pode abrir outra") : h("button", { class: "btn small", onclick: async () => { if (await manda({ o: "caixa", id: c.id }, "Liberada")) carrega(); } }, "Liberar outra")));
+      })) : h("p", { class: "hint" }, "Ninguém abriu ainda."),
+      h("div", { class: "sub" }, "O que escreveram pra ele"),
+      h("div", { class: "inline", style: "margin:10px 0" }, h("label", {}, "Mostrar", sel)),
+      falas.length ? h("div", { class: "pkglist" }, falas.map(f => h("div", {},
+        h("div", { class: "pkg-head" }, h("span", { class: "hint" }, `${ZORO_CAMPO[f.c] || f.c} · ${new Date(f.t).toLocaleDateString("pt-BR", { timeZone: "UTC" })}`),
+          h("button", { class: "btn small", "aria-label": "Apagar este texto", onclick: async () => { if (await manda({ o: "apaga", n: f.n }, "Apagado")) { falas = falas.filter(x => x !== f); pinta(); } } }, "Apagar")),
+        h("div", { style: "white-space:pre-wrap;overflow-wrap:anywhere" }, f.d)))) : h("p", { class: "hint" }, "Nada escrito ainda."),
+      r.falas.length === 60 ? h("button", { class: "btn small", onclick: () => carrega(falas[falas.length - 1].n) }, "Mostrar mais") : "");
+  };
+  const carrega = async ate => {
+    try {
+      r = await api("/api/admin/zoro?c=" + encodeURIComponent(campo) + (ate ? "&ate=" + ate : ""));
+      if (r.desligado) { box.replaceChildren(h("p", { class: "hint" }, "Falta ligar o banco D1 no Worker (passo 9 do COMO_INSTALAR).")); return; }
+      falas = ate ? falas.concat(r.falas) : r.falas;
+      pinta();
+    } catch (e) { box.replaceChildren(h("div", { class: "msg bad" }, e.message)); }
+  };
+  pane.append(h("p", { class: "hint" }, "Os textos chegam sem nome: não dá pra saber quem escreveu. Só aparece o que a pessoa aceitou mandar."), box);
+  carrega();
 }
 async function loadAdmin(box) {
   try {
@@ -1480,6 +1530,46 @@ function renderGente(pane) {
   busca.addEventListener("input", mostra);
   pane.append(h("p", { class: "hint" }, "Quem é bloqueado volta pra versão normal do app e não abre mais o playtest. Os perfis da pessoa não são apagados e voltam se você desbloquear. Com o app aberto e internet, leva até 10 minutos."),
     h("div", { class: "inline", style: "margin:10px 0" }, h("label", {}, "Procurar", busca), h("button", { class: "btn small", onclick: carrega }, "Atualizar")), box);
+  carrega();
+}
+// Quantos aparelhos têm o app, quantos estão abertos agora e o limite grátis do dia
+function renderUso(pane) {
+  const box = h("div", {}, h("p", { class: "hint" }, "Carregando…"));
+  const num = n => Number(n || 0).toLocaleString("pt-BR");
+  const hora = t => t ? new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
+  const tabela = (cab, linhas) => h("div", { class: "uso-tw" }, h("table", { class: "uso-t" },
+    h("thead", {}, h("tr", {}, cab.map(c => h("th", { scope: "col" }, c)))),
+    h("tbody", {}, linhas.map(l => h("tr", {}, l.map(c => h("td", {}, String(c))))))));
+  const carrega = async () => {
+    try {
+      const r = await api("/api/admin/uso");
+      if (r.desligado) { box.replaceChildren(h("p", { class: "hint" }, "Falta ligar o banco D1 no Worker (passo 9 do COMO_INSTALAR).")); return; }
+      const soma = k => r.versoes.reduce((n, v) => n + (v[k] || 0), 0);
+      const hoje = r.dias.find(d => d.d === r.hoje) || {};
+      const cartao = (n, t, x) => h("div", {}, h("b", {}, num(n)), t, x ? h("div", { class: "hint" }, x) : null);
+      const usos = [["escritas", "Gravações no banco"], ["ped", "Pedidos ao servidor"], ["lidas", "Leituras no banco"]].map(([k, t]) => [t, r.cota[k] || 0, r.limite[k], (r.cota[k] || 0) / r.limite[k]]);
+      const cheio = Math.max(...usos.map(u => u[3]));
+      box.replaceChildren(
+        cheio >= 0.7 ? h("div", { class: "msg " + (cheio >= 0.95 ? "bad" : "warn"), style: "margin:10px 0" }, `Perto do limite grátis de hoje (${Math.round(cheio * 100)}%). Se passar, a mesa à distância e o login param até as 21h de Brasília.`) : "",
+        h("div", { class: "uso-n" },
+          cartao(r.online, "abertos agora", `Pico de hoje: ${num(hoje.pico)}${hoje.pico_t ? " às " + hora(hoje.pico_t) : ""}`),
+          cartao(hoje.usaram, "usaram hoje", `${num(hoje.novos)} pela primeira vez`),
+          cartao(soma("semana"), "nos últimos 7 dias"),
+          cartao(soma("n"), "aparelhos com o app", `${num(soma("mes"))} usaram em 30 dias`),
+          cartao(r.mesas.abertas, "mesas à distância abertas", `${num(r.mesas.semana)} na semana, ${num(r.mesas.total)} no total`)),
+        h("div", { class: "sub" }, "Limite grátis do servidor hoje"),
+        h("div", { class: "pkglist" }, usos.map(([t, n, m, p]) => h("div", {},
+          h("div", { class: "pkg-head" }, h("span", {}, t), h("span", {}, `${num(n)} de ${num(m)} (${p < 0.01 && n ? "menos de 1" : Math.round(p * 100)}%)`)),
+          h("div", { class: "uso-b" + (p >= 0.95 ? " bad" : p >= 0.7 ? " warn" : "") }, h("i", { style: `width:${Math.min(100, p * 100)}%` }))))),
+        h("p", { class: "hint" }, "É uma estimativa: o servidor mede um pedido em cada 25. O número exato fica no painel do Cloudflare. Zera às 21h de Brasília."),
+        h("div", { class: "sub" }, "Versões"),
+        r.versoes.length ? tabela(["Versão", "Aparelhos", "Abertos agora", "7 dias", "Com playtest"], r.versoes.map(v => [v.versao || "?", num(v.n), num(v.online), num(v.semana), num(v.pt)])) : h("p", { class: "hint" }, "Nenhum aparelho contado ainda."),
+        h("div", { class: "sub" }, "Últimos dias"),
+        r.dias.length ? tabela(["Dia", "Usaram", "Novos", "Pico ao mesmo tempo"], r.dias.map(d => [d.d.split("-").reverse().join("/"), num(d.usaram), num(d.novos), num(d.pico)])) : h("p", { class: "hint" }, "Sem dias contados ainda."));
+    } catch (e) { box.replaceChildren(h("div", { class: "msg bad" }, e.message)); }
+  };
+  pane.append(h("p", { class: "hint" }, "Conta aparelhos, não pessoas: quem usa no PC e no celular aparece duas vezes. Na versão 2.0 só entra quem está com o playtest ligado; das próximas em diante, todo mundo. Quem fecha o app some daqui em até 12 minutos."),
+    h("div", { class: "inline", style: "margin:10px 0" }, h("button", { class: "btn small", onclick: carrega }, "Atualizar")), box);
   carrega();
 }
 async function previewPackage(id, box) {
