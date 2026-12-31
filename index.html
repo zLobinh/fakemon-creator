@@ -1401,13 +1401,28 @@ function renderAdmin() {
   loadAdmin(list);
   return pane;
 }
-// O que as pessoas escreveram pro Zoroark (sem dizer quem) e a caixa sem etiqueta
+// O que as pessoas escreveram pro Zoroark, a resposta que ele leva de volta e a caixa sem etiqueta
 const ZORO_CAMPO = { lealdade: "Explicar a Lealdade", post: "Post no grupo da mesa", ensina: "Ensinar algo pra ele", vila: "A pergunta da vila que mentia", historia: "História da mesa", charada: "Resposta de charada", charadadela: "Charada que a pessoa fez", nome: "O nome dele", sessao: "Como foi a sessão" };
 function renderZoro(pane) {
   const box = h("div", {}, h("p", { class: "hint" }, "Carregando…"));
   let campo = "", falas = [], r;
+  const rascunho = {};
   const manda = async (body, msg) => {
     try { await api("/api/admin/zoro", { method: "POST", body }); toast(msg); return true; } catch (e) { toast(e.message); return false; }
+  };
+  const quem = f => f.nome ? f.nome + (f.arroba ? ` (@${f.arroba})` : "") : "Sem nome";
+  // a resposta: quem conta é o Zoroark, quando a pessoa tocar nele
+  const responde = f => {
+    if (!f.pode) return h("p", { class: "hint" }, "Veio de uma versão antiga do app: não tem como responder por aqui.");
+    if (f.e) return h("p", { class: "hint", style: "white-space:pre-wrap" }, `Sua resposta: ${f.r}\n${f.e === 2 ? "O Zoroark já contou." : "Já chegou no aparelho. Ele conta quando a pessoa tocar nele."}`);
+    const t = h("textarea", { rows: 3, maxlength: 1000, style: "width:100%", "aria-label": "Resposta pra " + quem(f), placeholder: "O que o Zoroark vai dizer pra essa pessoa" });
+    t.value = rascunho[f.n] ?? f.r ?? "";
+    t.addEventListener("input", () => { rascunho[f.n] = t.value; });
+    return h("div", { style: "margin-top:8px" }, t,
+      h("div", { class: "inline", style: "margin:6px 0 0" }, h("button", { class: "btn small primary", onclick: async () => {
+        const v = t.value.trim();
+        if (await manda({ o: "responde", n: f.n, r: v }, "Resposta guardada")) { f.r = v; delete rascunho[f.n]; pinta(); }
+      } }, f.r ? "Trocar resposta" : "Responder"), f.r ? h("span", { class: "hint" }, "Esperando o app da pessoa buscar.") : ""));
   };
   const pinta = () => {
     const sel = h("select", { "aria-label": "Assunto" }, [["", "Tudo"], ...r.campos.map(c => [c.c, `${ZORO_CAMPO[c.c] || c.c} (${c.n})`])].map(([v, t]) => h("option", { value: v, selected: v === campo }, t)));
@@ -1422,9 +1437,9 @@ function renderZoro(pane) {
       h("div", { class: "sub" }, "O que escreveram pra ele"),
       h("div", { class: "inline", style: "margin:10px 0" }, h("label", {}, "Mostrar", sel)),
       falas.length ? h("div", { class: "pkglist" }, falas.map(f => h("div", {},
-        h("div", { class: "pkg-head" }, h("span", { class: "hint" }, `${ZORO_CAMPO[f.c] || f.c} · ${new Date(f.t).toLocaleDateString("pt-BR", { timeZone: "UTC" })}`),
+        h("div", { class: "pkg-head" }, h("span", {}, quem(f), h("span", { class: "hint" }, ` · ${ZORO_CAMPO[f.c] || f.c} · ${new Date(f.t).toLocaleDateString("pt-BR", { timeZone: "UTC" })}`)),
           h("button", { class: "btn small", "aria-label": "Apagar este texto", onclick: async () => { if (await manda({ o: "apaga", n: f.n }, "Apagado")) { falas = falas.filter(x => x !== f); pinta(); } } }, "Apagar")),
-        h("div", { style: "white-space:pre-wrap;overflow-wrap:anywhere" }, f.d)))) : h("p", { class: "hint" }, "Nada escrito ainda."),
+        h("div", { style: "white-space:pre-wrap;overflow-wrap:anywhere" }, f.d), responde(f)))) : h("p", { class: "hint" }, "Nada escrito ainda."),
       r.falas.length === 60 ? h("button", { class: "btn small", onclick: () => carrega(falas[falas.length - 1].n) }, "Mostrar mais") : "");
   };
   const carrega = async ate => {
@@ -1435,7 +1450,7 @@ function renderZoro(pane) {
       pinta();
     } catch (e) { box.replaceChildren(h("div", { class: "msg bad" }, e.message)); }
   };
-  pane.append(h("p", { class: "hint" }, "Os textos chegam sem nome: não dá pra saber quem escreveu. Só aparece o que a pessoa aceitou mandar."), box);
+  pane.append(h("p", { class: "hint" }, "Só aparece o que a pessoa aceitou mandar. O nome do Discord vem com quem aceitou a pergunta nova; os outros textos ficam sem nome, mas dá pra responder. A resposta sai pela boca do Zoroark."), box);
   carrega();
 }
 async function loadAdmin(box) {
